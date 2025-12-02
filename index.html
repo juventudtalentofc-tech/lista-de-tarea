@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lista de Tareas</title>
+  <style>
+    :root{
+      --bg:#0f172a;       /* slate-900 */
+      --card:#111827;     /* gray-900 */
+      --muted:#94a3b8;    /* slate-400 */
+      --text:#e5e7eb;     /* gray-200 */
+      --accent:#22c55e;   /* green-500 */
+      --accent-2:#ef4444; /* red-500 */
+      --border:#1f2937;   /* gray-800 */
+      --ring:#10b98133;   /* emerald alpha */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,'Helvetica Neue',Arial,'Noto Sans',sans-serif;
+      background:linear-gradient(180deg,#0b1220, var(--bg));
+      color:var(--text);
+      display:grid;
+      place-items:center;
+      padding:24px;
+    }
+
+    .app{
+      width:min(720px,100%);
+      background:linear-gradient(180deg,#0b1220, #0c1323);
+      border:1px solid var(--border);
+      border-radius:16px;
+      box-shadow:0 10px 30px #00000066, inset 0 1px 0 #ffffff08;
+      overflow:hidden;
+    }
+
+    header{
+      padding:20px 24px;
+      border-bottom:1px solid var(--border);
+      display:flex;align-items:center;justify-content:space-between;gap:16px;
+    }
+    header h1{
+      margin:0;font-size:20px;font-weight:700;letter-spacing:.3px;
+    }
+    header .muted{color:var(--muted);font-size:12px}
+
+    .row{display:flex; gap:10px; width:100%}
+    .row input[type="text"]{
+      flex:1;
+      padding:12px 14px;
+      border-radius:10px;
+      border:1px solid var(--border);
+      background:#0b1220;
+      color:var(--text);
+      outline:none;
+      transition:border-color .2s, box-shadow .2s;
+    }
+    .row input[type="text"]:focus{
+      border-color:#10b981aa;
+      box-shadow:0 0 0 4px var(--ring);
+    }
+    button{
+      padding:12px 14px;
+      border-radius:10px;
+      border:1px solid var(--border);
+      background:linear-gradient(180deg,#0ea5e9,#0284c7);
+      color:white;
+      font-weight:600;
+      cursor:pointer;
+      transition:transform .05s ease, filter .2s ease;
+    }
+    button:active{transform:translateY(1px)}
+    button.secondary{background:#0b1220;color:var(--text)}
+    button.danger{background:linear-gradient(180deg,#ef4444,#dc2626)}
+
+    main{padding:16px}
+
+    ul#lista{
+      list-style:none;
+      margin:0;padding:0;
+      display:flex;flex-direction:column;gap:8px;
+    }
+
+    .item{
+      display:flex;align-items:center;gap:12px;
+      background:linear-gradient(180deg,#0b1220,#0a111f);
+      border:1px solid var(--border);
+      border-radius:12px;
+      padding:10px 12px;
+    }
+    .chk{width:18px;height:18px}
+    .texto{flex:1;word-break:break-word}
+    .texto.completado{text-decoration:line-through;color:var(--muted)}
+    .acciones{display:flex;gap:6px}
+
+    .empty{
+      text-align:center;
+      color:var(--muted);
+      padding:24px 12px;
+      border:1px dashed var(--border);
+      border-radius:12px;
+      margin:8px 0;
+    }
+
+    footer{
+      display:flex;justify-content:space-between;align-items:center;
+      padding:12px 16px;border-top:1px solid var(--border);
+      color:var(--muted);font-size:12px
+    }
+    .filters{display:flex;gap:8px}
+    .filters button{background:#0b1220;color:var(--text);border-color:#1f2937}
+    .filters button.active{outline:2px solid #10b98166}
+
+    @media (max-width:520px){
+      header{flex-direction:column;align-items:stretch}
+      .row{flex-direction:column}
+      footer{flex-direction:column;gap:8px}
+    }
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Lista de tareas">
+    <header>
+      <div>
+        <h1>Lista de Tareas</h1>
+        <div class="muted">Agregar, completar y eliminar tareas. Datos guardados en tu navegador.</div>
+      </div>
+      <form id="form" class="row" autocomplete="off">
+        <input id="entrada" type="text" placeholder="Escribe una tarea y presiona Enter" aria-label="Nueva tarea" />
+        <button type="submit" aria-label="Agregar tarea">Agregar</button>
+      </form>
+    </header>
+
+    <main>
+      <div id="empty" class="empty" hidden>No hay tareas. Agrega la primera arriba.</div>
+      <ul id="lista" aria-live="polite"></ul>
+    </main>
+
+    <footer>
+      <div id="contador">0 tareas</div>
+      <div class="filters" role="group" aria-label="Filtros">
+        <button type="button" data-filtro="todas" class="active">Todas</button>
+        <button type="button" data-filtro="activas">Activas</button>
+        <button type="button" data-filtro="completadas">Completadas</button>
+        <button type="button" id="borrarCompletadas" class="danger">Eliminar completadas</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    // Almacenamiento
+    const CLAVE = 'tareas:v1';
+    const cargar = () => {
+      try { return JSON.parse(localStorage.getItem(CLAVE)) ?? []; }
+      catch { return []; }
+    };
+    const guardar = (tareas) => localStorage.setItem(CLAVE, JSON.stringify(tareas));
+
+    // Estado
+    let estado = {
+      tareas: cargar(), // {id, texto, hecho}
+      filtro: 'todas',  // 'todas' | 'activas' | 'completadas'
+    };
+
+    // Elementos
+    const $form = document.getElementById('form');
+    const $entrada = document.getElementById('entrada');
+    const $lista = document.getElementById('lista');
+    const $empty = document.getElementById('empty');
+    const $contador = document.getElementById('contador');
+    const $filtros = document.querySelectorAll('.filters button[data-filtro]');
+    const $borrarCompletadas = document.getElementById('borrarCompletadas');
+
+    // Utilidades
+    const uid = () => crypto.randomUUID?.() || (Date.now().toString(36)+Math.random().toString(36).slice(2,8));
+    const plural = (n, a, b) => n === 1 ? a : b;
+
+    // Renderizado
+    function render(){
+      const { tareas, filtro } = estado;
+
+      // Filtrar
+      const visibles = tareas.filter(t => {
+        if (filtro === 'activas') return !t.hecho;
+        if (filtro === 'completadas') return t.hecho;
+        return true;
+      });
+
+      // Vacío
+      $empty.hidden = tareas.length !== 0;
+
+      // Lista
+      $lista.innerHTML = '';
+      for (const t of visibles){
+        const li = document.createElement('li');
+        li.className = 'item';
+        li.dataset.id = t.id;
+        li.innerHTML = `
+          <input class="chk" type="checkbox" ${t.hecho ? 'checked' : ''} aria-label="Completar tarea" />
+          <span class="texto ${t.hecho ? 'completado' : ''}" tabindex="0">${escapeHtml(t.texto)}</span>
+          <div class="acciones">
+            <button class="secondary" data-accion="editar" aria-label="Editar">Editar</button>
+            <button class="danger" data-accion="eliminar" aria-label="Eliminar">Eliminar</button>
+          </div>
+        `;
+        $lista.appendChild(li);
+      }
+
+      // Contador
+      const restantes = tareas.filter(t=>!t.hecho).length;
+      $contador.textContent = `${tareas.length} ${plural(tareas.length,'tarea','tareas')} · ${restantes} por hacer`;
+
+      // Filtros UI
+      $filtros.forEach(b=>b.classList.toggle('active', b.dataset.filtro === filtro));
+    }
+
+    // Seguridad simple para texto
+    function escapeHtml(s){
+      return s.replace(/[&<>"]{1}/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+    }
+
+    // Acciones
+    function agregar(texto){
+      const limpio = texto.trim();
+      if (!limpio) return;
+      estado.tareas.unshift({ id: uid(), texto: limpio, hecho: false });
+      guardar(estado.tareas);
+      render();
+      $entrada.value='';
+      $entrada.focus();
+    }
+
+    function eliminar(id){
+      estado.tareas = estado.tareas.filter(t=>t.id!==id);
+      guardar(estado.tareas);
+      render();
+    }
+
+    function toggle(id){
+      const t = estado.tareas.find(t=>t.id===id);
+      if (!t) return;
+      t.hecho = !t.hecho;
+      guardar(estado.tareas);
+      render();
+    }
+
+    function editar(id){
+      const idx = estado.tareas.findIndex(t=>t.id===id);
+      if (idx === -1) return;
+      const actual = estado.tareas[idx];
+
+      // Reemplazar el texto por un input
+      const li = $lista.querySelector(`li[data-id="${id}"]`);
+      const span = li.querySelector('.texto');
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = actual.texto;
+      input.className = 'texto';
+      input.style.background = 'transparent';
+      input.style.color = 'inherit';
+      input.style.border = '1px solid var(--border)';
+      input.style.borderRadius = '8px';
+      input.style.padding = '6px 8px';
+      span.replaceWith(input);
+      input.focus();
+      input.selectionStart = input.value.length;
+
+      const confirmar = () => {
+        const v = input.value.trim();
+        actual.texto = v || actual.texto; // no permitir vacío
+        guardar(estado.tareas);
+        render();
+      };
+      input.addEventListener('blur', confirmar, { once:true });
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') input.blur();
+        if (e.key === 'Escape') render();
+      });
+    }
+
+    function setFiltro(f){
+      estado.filtro = f;
+      render();
+    }
+
+    // Eventos
+    $form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      agregar($entrada.value);
+    });
+
+    $lista.addEventListener('click', (e)=>{
+      const li = e.target.closest('li.item');
+      if (!li) return;
+      const id = li.dataset.id;
+      if (e.target.matches('.chk')) return; // manejado en change
+      if (e.target.dataset.accion === 'eliminar') eliminar(id);
+      if (e.target.dataset.accion === 'editar') editar(id);
+    });
+
+    $lista.addEventListener('change', (e)=>{
+      if (e.target.matches('.chk')){
+        const li = e.target.closest('li.item');
+        if (li) toggle(li.dataset.id);
+      }
+    });
+
+    $filtros.forEach(b=>b.addEventListener('click', ()=>setFiltro(b.dataset.filtro)));
+    $borrarCompletadas.addEventListener('click', ()=>{
+      estado.tareas = estado.tareas.filter(t=>!t.hecho);
+      guardar(estado.tareas);
+      render();
+    });
+
+    // Primer render
+    render();
+  </script>
+</body>
+</html>
